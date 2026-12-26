@@ -271,11 +271,13 @@ mutable struct Node
     cost_function_virtual::Union{Nothing,JuMP.VariableRef}
     #cost_function::MPSGEquantity 
     netput_sign::Int
+    sector::ScalarSector
+    quantity_virtual::Union{Nothing,JuMP.VariableRef}
     function Node(model::AbstractMPSGEModel, data::ScalarNest, sector::ScalarSector; children = [], netput_sign::Int = 0)
         base_name = string("ucf(", sector, ", :", MPSGE.name(data), ")")
         cf_virtual = JuMP.@variable(jump_model(model), base_name = base_name, lower_bound = 0, start = 1)
 
-        N = new(model, nothing, children, data, cf_virtual, netput_sign) #Cost function is set after trees are built
+        N = new(model, nothing, children, data, cf_virtual, netput_sign, sector, nothing) #Cost function is set after trees are built
         
         for child in children 
             set_parent!(child, N)
