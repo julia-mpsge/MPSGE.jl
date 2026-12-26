@@ -86,6 +86,9 @@ end
 
 function update_internal_start_values!(N::Node)
     update_internal_start_values!.(N.children)
+    if !isnothing(N.quantity_virtual)
+        set_start_value(N.quantity_virtual, value(start_value, quantity(N)))
+    end
     set_start_value(N.cost_function_virtual, value(start_value, unit_cost_function(N; depth = 1)))
 end
 

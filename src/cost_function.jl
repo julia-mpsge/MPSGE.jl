@@ -3,13 +3,18 @@ function cobb_douglas(N::MPSGE.Node; depth = -1)
     return prod(unit_cost_function(child; depth = depth)^(quantity(child)/quantity(N)) for child in MPSGE.children(N); init=1)
 end
 
-function CES(N::MPSGE.Node; depth = -1)
+nest_total(N::MPSGE.Netput) = quantity(N)
+nest_total(N::MPSGE.Node) = isnothing(N.quantity_virtual) ? quantity(N) : N.quantity_virtual
+
+function CES(N::MPSGE.Node; depth = -1, use_totals = false)
     sign = MPSGE.netput_sign(N)
     if isempty(children(N))
         return 0
     end
 
-    return sum(quantity(child)/quantity(N) * unit_cost_function(child; depth = depth)^(1+sign*elasticity(N)) for child in MPSGE.children(N)) ^ (1/(1+sign*elasticity(N)))
+    weight = use_totals ? (child -> nest_total(child)/nest_total(N)) : (child -> quantity(child)/quantity(N))
+
+    return sum(weight(child) * unit_cost_function(child; depth = depth)^(1+sign*elasticity(N)) for child in MPSGE.children(N)) ^ (1/(1+sign*elasticity(N)))
 end
 
 
@@ -20,7 +25,7 @@ function unit_cost_function(N::MPSGE.Netput; depth = -1)
     return C*(1-sign*sum(tax(t) for t∈taxes(N);init = 0))/rp
 end
 
-function unit_cost_function(N::MPSGE.Node; depth = -1)
+function unit_cost_function(N::MPSGE.Node; depth = -1, use_totals = false)
     if depth == 0
         return N.cost_function_virtual
     end
@@ -34,12 +39,12 @@ function unit_cost_function(N::MPSGE.Node; depth = -1)
         cost_function = @expression(jm, ifelse(
                     MPSGE.elasticity(N) * sign == -1,
                     cobb_douglas(N; depth = depth-1), 
-                    CES(N; depth = depth-1)
+                    CES(N; depth = depth-1, use_totals = use_totals)
                 ))
     elseif MPSGE.elasticity(N)*sign == -1 #Cobb-Douglas is only on demand side with σ=1
         cost_function = cobb_douglas(N; depth = depth-1)
     else
-        cost_function = CES(N; depth = depth-1)
+        cost_function = CES(N; depth = depth-1, use_totals = use_totals)
     end
 end
 
@@ -162,9 +167,16 @@ end
 function build_cost_function(N::Node)
     build_cost_function.(children(N))
 
-    ucf = unit_cost_function(N; depth = 1)
-
     jm = jump_model(model(N))
+
+    # One variable for an expression quantity, so CES rows do not repeat the sum
+    if !isa(quantity(N), Real)
+        N.quantity_virtual = JuMP.@variable(jm, base_name = string("qn(", N.sector, ", :", MPSGE.name(N), ")"))
+        @constraint(jm, N.quantity_virtual - sum(nest_total(child) for child in children(N)) ⟂ N.quantity_virtual)
+    end
+
+    ucf = unit_cost_function(N; depth = 1, use_totals = true)
+
     @constraint(jm, N.cost_function_virtual - ucf ⟂ N.cost_function_virtual)
 
     return N.cost_function_virtual
